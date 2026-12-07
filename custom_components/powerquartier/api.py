@@ -346,6 +346,18 @@ def parse_ampel(text: str) -> list[AmpelSlot]:
     return slots
 
 
+# A Next.js server redirect is serialized as a digest like
+# "NEXT_REDIRECT;replace;/de-AT/auth/signin;307;". Every page also carries
+# "/auth/signin" elsewhere (e.g. appMetadata.logoutRedirectUrl), so only the
+# digest itself counts as a bounce to the sign-in page.
+_SIGNIN_REDIRECT_RE = re.compile(r"NEXT_REDIRECT;[a-z]+;[^;\"]*/auth/signin")
+
+
+def is_signin_bounce(final_path: str, text: str) -> bool:
+    """True if the response means the portal sent us to the sign-in page."""
+    return "/auth/signin" in final_path or bool(_SIGNIN_REDIRECT_RE.search(text))
+
+
 def _iso_param(dt: datetime) -> str:
     """Portal expects JSON-quoted ISO strings with milliseconds and Z."""
     s = dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
@@ -491,9 +503,12 @@ class PowerquartierClient:
             requested_path = path_query.split("?", 1)[0]
             # Only landing on the sign-in page means the session is gone; the
             # selection page just means no profile is chosen yet.
-            bounced = "/auth/signin" in final_path or (
-                "NEXT_REDIRECT" in text and "/auth/signin" in text
-            )
+            bounced = is_signin_bounce(final_path, text)
+            if bounced:
+                _LOGGER.debug(
+                    "Powerquartier %s: bounced to sign-in (HTTP %s, final path %s, attempt %s)",
+                    requested_path, resp.status, final_path, attempt + 1,
+                )
             if (
                 not bounced
                 and "/auth/select" in final_path
@@ -601,5 +616,14 @@ class PowerquartierClient:
             profiles = parse_profiles(account_page)
             community = next((p.community_id for p in profiles if p.community_id), None)
             q = f"/{LOCALE}" + (f"?communityId={community}" if community else "")
-            ampel = parse_ampel(await self._rsc(q))
+            # The Stromampel is a nice-to-have: a broken overview page must not
+            # take the tariff and the energy import down with it.
+            try:
+                ampel = parse_ampel(await self._rsc(q))
+            except PowerquartierError as err:
+                _LOGGER.warning(
+                    "Powerquartier: Stromampel not available (%s); continuing without it",
+                    err,
+                )
+                ampel = []
             return tariff, ampel

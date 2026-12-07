@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.11] – 2026-12-07
+
+### Fixed
+- "Session rejected by portal" right after a successful login: a page that
+  merely mentions `NEXT_REDIRECT` (every page also carries `/auth/signin` in
+  its app metadata) no longer counts as a bounce to the sign-in page. Only
+  the Next.js redirect digest (`NEXT_REDIRECT;…;/auth/signin;…`) does.
+- A failing Stromampel (overview page) no longer stops the setup and the
+  energy import; it is logged as a warning and the sensors stay unknown.
+
 ## [0.1.10] – 2026-11-19
 
 ### Added
